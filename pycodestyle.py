@@ -510,10 +510,20 @@ def missing_whitespace_after_keyword(logical_line, tokens):
             yield tok0.end, "E275 missing whitespace after keyword"
 
 
+def _next_code_indent(lines, line_number):
+    """Return the indent of the next non-blank, non-comment line."""
+    for next_line in lines[line_number:]:
+        stripped = next_line.strip()
+        if not stripped or stripped.startswith('#'):
+            continue
+        return expand_indent(next_line)
+    return None
+
+
 @register_check
 def indentation(logical_line, previous_logical, indent_char,
                 indent_level, previous_indent_level,
-                indent_size):
+                indent_size, lines, line_number):
     r"""Use indent_size (PEP8 says 4) spaces per indentation level.
 
     For really old code that you don't want to mess up, you can continue
@@ -527,6 +537,7 @@ def indentation(logical_line, previous_logical, indent_char,
     Okay: for item in items:\n    pass
     E112: for item in items:\npass
     E115: for item in items:\n# Hi\n    pass
+    E115: def f():\n    return 1\n# Hi\n    return 2
 
     Okay: a = 1\nb = 2
     E113: a = 1\n    b = 2
@@ -544,6 +555,13 @@ def indentation(logical_line, previous_logical, indent_char,
         yield 0, tmpl % (2 + c, "expected an indented block")
     elif not indent_expect and indent_level > previous_indent_level:
         yield 0, tmpl % (3 + c, "unexpected indentation")
+    elif not logical_line:
+        # A block comment applies to the code that follows it, so it
+        # must not be less indented than that code. The branch above
+        # already covers a comment that follows a line ending in ':'.
+        next_indent = _next_code_indent(lines, line_number)
+        if next_indent is not None and indent_level < next_indent:
+            yield 0, tmpl % (2 + c, "expected an indented block")
 
     if indent_expect:
         expected_indent_amount = 8 if indent_char == '\t' else 4
